@@ -1,0 +1,11 @@
+// Test launcher only: run the game on a PC and save screenshots. Not a desktop release.
+apply plugin: 'application'
+java { sourceCompatibility = 17; targetCompatibility = 17 }
+application { mainClass = 'com.saedarm.shawlshank.lwjgl3.Launcher' }
+sourceSets.main.resources.srcDirs += [rootProject.file('assets').path]
+dependencies {
+    implementation project(':core')
+    implementation "com.badlogicgames.gdx:gdx-backend-lwjgl3:$gdxVersion"
+    implementation "com.badlogicgames.gdx:gdx-platform:$gdxVersion:natives-desktop"
+    implementation "com.badlogicgames.gdx:gdx-freetype-platform:$gdxVersion:natives-desktop"
+}

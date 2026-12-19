@@ -1,0 +1,5 @@
+plugins { id 'com.android.application' version '8.13.2' apply false }
+subprojects {
+    repositories { google(); mavenCentral() }
+    tasks.withType(JavaCompile).configureEach { options.encoding = 'UTF-8' }
+}
