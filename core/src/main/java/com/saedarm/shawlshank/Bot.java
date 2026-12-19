@@ -26,7 +26,11 @@ final class Bot {
 
     void think(Run run) {
         pressed = swing = false;
+        steer = 0; fire = false;
         if (run.moment != null) { moment(run.moment); return; }
+        if (run.scene == Run.STREET) { street(run.street); held = false; return; }
+        if (run.scene == Run.BOSS_FIGHT) { boss(run.boss); return; }
+        if (run.scene != Run.ROOF) { held = false; return; }
         Run.Body b = run.body;
         foes(run);
         if (b.state == Run.GROUND) {
@@ -39,6 +43,68 @@ final class Bot {
         }
         clock += Run.DT;
         boolean want = (clock >= press1 && clock < release1) || (clock >= press2 && clock < release2);
+        pressed = want && !held;
+        held = want;
+    }
+
+    /** What it wants on the scooter this tick. */
+    int steer; boolean fire;
+    private float steeredAt, rowSeen = -1;
+    private boolean dozing;
+    private void street(Street s) {
+        if (s.time < .2f) { steeredAt = 0; rowSeen = -1; }
+        if (s.time - steeredAt < .14f + sloppy || Math.abs(s.x - s.lane) > .01f) return;
+        for (Street.Thing t : s.things) {
+            float dz = t.z - s.dist;
+            if (t.hitAt >= 0 || dz < 0 || dz > s.speed * .9f || t.kind == Street.SWEET) continue;
+            if (t.z > rowSeen + 3) { rowSeen = t.z; dozing = rng.nextFloat() < lapse * .5f; }
+            if (!dozing && t.lane == s.lane && (t.kind == Street.TRASH || t.kind == Street.ORDERLY) && dz < s.speed * .8f && s.time - s.firedAt > .25f) fire = true;
+        }
+        if (dozing) return;
+        // Look 1.6 s ahead in steps of .05 s: cheapest way through, moving one lane at a time.
+        int n = 32, move = 3;
+        float[][] bad = new float[n + move + 1][3];
+        for (Street.Thing t : s.things) {
+            float dz = t.z - s.dist;
+            if (t.hitAt >= 0 || dz < -3 || dz > s.speed * 1.8f || t.kind == Street.RAMP) continue;
+            float cost = t.kind == Street.SWEET ? -.15f : t.kind == Street.TRASH ? 1 : t.kind == Street.ORDERLY ? .5f : 100;
+            for (int k = 0; k < bad.length; k++) if (Math.abs(dz - k * .05f * s.speed) < (t.kind == Street.CAR ? 2.6f : 1.8f)) bad[k][t.lane] += cost;
+        }
+        float[][] best = new float[n + move + 1][3];
+        for (int k = n - 1; k >= 0; k--) for (int l = 0; l < 3; l++) {
+            best[k][l] = bad[k][l] + best[k + 1][l];
+            for (int d = -1; d <= 1; d += 2) if (l + d >= 0 && l + d < 3) best[k][l] = Math.min(best[k][l], crossing(bad, k, l, l + d, move) + best[k + move][l + d]);
+        }
+        float stay = bad[0][s.lane] + best[1][s.lane];
+        if (s.clinging) stay += 5;
+        for (int d = -1; d <= 1; d += 2) {
+            int l = s.lane + d;
+            if (l < 0 || l > 2) continue;
+            float c = crossing(bad, 0, s.lane, l, move) + best[move][l] + .05f;
+            if (c < stay) { stay = c; steer = d; }
+        }
+        if (steer != 0) steeredAt = s.time;
+    }
+    private static float crossing(float[][] bad, int k, int from, int to, int move) {
+        float c = .05f;
+        for (int i = 0; i < move; i++) c += bad[k + i][from] + bad[k + i][to];
+        return c;
+    }
+
+    private Boss.Throw eyed;
+    private float jumpUntil;
+    private void boss(Boss b) {
+        if (b.time < .1f) { eyed = null; jumpUntil = 0; }
+        Boss.Throw next = null;
+        for (Boss.Throw t : b.thrown) if (!t.back && t.dx > -.3f && (next == null || t.dx < next.dx)) next = t;
+        boolean want = b.time < jumpUntil;
+        if (next != null) {
+            if (next != eyed) { eyed = next; dozing = rng.nextFloat() < lapse * .6f; }
+            if (!dozing) {
+                if (next.kind == Boss.CAKE) swing = next.dx < b.stage.reach() * .75f && b.stage.time - b.stage.swungAt > b.stage.who.again;
+                else if (next.dx < -next.v * .22f && b.stage.body.state == Run.GROUND && !want) { jumpUntil = b.time + .12f; want = true; }
+            }
+        }
         pressed = want && !held;
         held = want;
     }
@@ -75,7 +141,7 @@ final class Bot {
         if (next != seen) { seen = next; asleep = rng.nextFloat() < lapse; }
         float away = next.at(b.x) - b.x, v = run.speed();
         if (asleep) return;
-        if (next.kind == Chunks.ORDERLY) swing = away < run.reach() * .8f && Math.abs(b.y - next.y) < 2 && run.time - run.swungAt > Run.SWING_AGAIN;
+        if (next.kind == Chunks.ORDERLY) swing = away < run.reach() * .8f && Math.abs(b.y - next.y) < 2 && run.time - run.swungAt > run.who.again;
         else if (b.state == Run.GROUND && away < v * .27f && clock > release1 && b.y - next.y < .5f && b.y - next.y > -.5f) {
             clock = 0; press1 = 0; release1 = .2f; press2 = release2 = 1e9f;
         }

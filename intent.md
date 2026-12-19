@@ -19,7 +19,7 @@ Sam wants a fun Android runner built on the mechanics of TMNT: Rooftop Run, with
 | Tap | Jump, tap again to double jump | Fire dentures |
 | Hold | Higher jump, or run along a billboard | - |
 | Swipe right | Attack | - |
-| Swipe up / down | - | Change lane (landscape) |
+| Swipe left / right | - | Change lane |
 
 Jump and attack are separate inputs because reviewers of the original said sharing one tap caused wrong moves.
 
@@ -53,7 +53,7 @@ v1 ships the first two. The others unlock by completing challenges, not by grind
 - Online play and leaderboards
 - Branching high and low routes
 - Revenge ghost and daily run
-- More districts, costumes and the third grandma
+- More districts and costumes (the third grandma, Roxie, did make it in)
 
 ## Open questions
 None.
@@ -63,3 +63,4 @@ None.
 - Landscape.
 - 2D cartoon with thick outlines, drawn in code.
 - The grandmas are invented, not based on real people.
+- Build the whole game at once, with menus, sounds, pause and optional music.

@@ -10,7 +10,7 @@ final class Run {
 
     // ---- running and jumping ----
     static final float START_SPEED = 8, TOP_SPEED = 16, TOP_SPEED_AT = 1300; // metres a second, metres
-    static final float JUMP = 13, DOUBLE = 12, BOARD_HOP = 9.5f;             // upward speed
+    static final float DOUBLE = 12, BOARD_HOP = 9.5f;                        // upward speed (first jump is in Grandma)
     static final float GRAVITY = 46, HOLD_GRAVITY = 26;                      // holding while rising = higher jump
     static final float MAX_FALL = 24;
     static final float COYOTE = .09f;  // can still jump this long after running off an edge
@@ -34,14 +34,22 @@ final class Run {
     static final float AFTER_MOMENT = 50, PER_HIT = 4, PERFECT_BONUS = 8; // energy she comes out with
 
     // ---- purse ----
-    static final float SWING = .26f, SWING_AGAIN = .36f; // how long it hits, how soon she can swing again
-    static final float REACH = 2.5f;
     static final float UNDO = .18f; // a swipe starts with a touch, which starts a jump. Within this long, take the jump back
+
+    // ---- street and boss ----
+    static final int FIRST_STREET = 250, NEXT_STREET = 450; // metres of roof
+    static final int FIRST_BOSS = 2, NEXT_BOSS = 3;         // Senior Moments
+    static final float REST = 4;                            // seconds of plain roof between special things
+    static final float BOSS_PRIZE = 45;
+    static final int ROOF = 0, ZIP = 1, STREET = 2, TO_BOSS = 3, BOSS_FIGHT = 4;
+    static final float ZIP_TIME = 1.5f, TO_BOSS_TIME = .9f, IRIS = .35f; // the black circle that closes and opens between scenes
 
     // ---- events for the screen ----
     static final int JUMPED = 0, DOUBLED = 1, LANDED = 2, VAULTED = 3, BOARDED = 4, HOPPED = 5, BONKED = 6, FELL = 7,
         SWUNG = 8, WHACKED = 9, CLANGED = 10, BUMPED = 11, ATE = 12, NETTED = 13, CAUGHT = 14,
-        MOMENT = 15, STRUCK = 16, PERFECT = 17, MOMENT_OVER = 18;
+        MOMENT = 15, STRUCK = 16, PERFECT = 17, MOMENT_OVER = 18,
+        FIRED = 19, SPLAT = 20, CRASHED = 21, LATCHED = 22, SHOOK = 23, RAMPED = 24, LANE = 25, LAUNCHED = 26, ZIPPED = 27,
+        SCENE = 28, CAKE_UP = 29, BINGO_UP = 30, RETURNED = 31, BOSS_HIT = 32, BOSS_DOWN = 33, READY = 34;
     static final class Event { final int type; final float x, y; Event(int t, float x, float y) { type = t; this.x = x; this.y = y; } }
 
     static final class Roof { float x, y, w, hintX; int style, hint = -1; float end() { return x + w; } }
@@ -72,11 +80,18 @@ final class Run {
     final List<Event> events = new ArrayList<>();
     final Body body = new Body();
     final float startX;
-    float prevX, prevY, time, energy = START_ENERGY, swungAt = -9, safeUntil, netAt;
+    float prevX, prevY, time, energy = START_ENERGY, swungAt = -9, safeUntil;
     int whacks, sweets, bumps, moments, perfects;
     boolean over, caught, ready; // ready: the bar filled, waiting for a safe spot
     Moment moment;
-    private float resumedAt = -9;
+    Street street;
+    Boss boss;
+    int scene = ROOF, streets, bosses;
+    float sceneTime = 9, caughtFor;
+    final Grandma who;
+    private float resumedAt = -9, rested, farther;
+    private int nextStreet = FIRST_STREET, nextBoss = FIRST_BOSS;
+    private boolean arena;
     private final Body before = new Body(); // as she was when the last touch began
     private float touchedAt = -9;
     private final Random rng;
@@ -85,7 +100,8 @@ final class Run {
     private String lastName = "";
 
     /** The script plays first, then random chunks. */
-    Run(long seed, float startAt, Chunks.Chunk[] script) {
+    Run(long seed, float startAt, Chunks.Chunk[] script, Grandma who) {
+        this.who = who;
         rng = new Random(seed);
         this.script = script;
         startX = startAt;
@@ -95,6 +111,25 @@ final class Run {
         body.x = prevX = startAt;
         fill();
     }
+    /** One endless flat roof with nothing on it, for the boss fight. */
+    static Run flat(Grandma who) {
+        Run r = new Run(1, 600, new Chunks.Chunk[0], who);
+        r.roofs.clear(); r.boards.clear(); r.candy.clear(); r.foes.clear();
+        Roof roof = new Roof();
+        roof.x = 560; roof.w = 50000; roof.style = 1;
+        r.roofs.add(roof);
+        r.arena = true;
+        return r;
+    }
+    /** For tests: straight to a scene. */
+    void jumpTo(int to) {
+        if (to == STREET) street = new Street(rng, streets++);
+        if (to == BOSS_FIGHT) boss = new Boss(rng, bosses, who);
+        if (to == ZIP) sceneTime = 0;
+        go(to);
+    }
+    void calm() { rested = 0; } // for tests: no special scenes
+    void say(int type) { say(events, type, body); }
 
     static float speedAt(float x) {
         float t = Math.min(1, Math.max(0, x) / TOP_SPEED_AT);
@@ -106,10 +141,11 @@ final class Run {
     static float viewWidth(float speed) { return 21 + 5 * (speed - START_SPEED) / (TOP_SPEED - START_SPEED); }
     static final float PLAYER_AT = .24f; // how far across the screen she runs
 
-    float speed() { return speedAt(body.x); }
-    float reach() { return REACH + .08f * (speed() - START_SPEED); }
-    int metres() { return (int) (body.x - startX); }
-    boolean swinging() { return time - swungAt < SWING; }
+    private float fast(float x) { return speedAt(x) * who.speed; }
+    float speed() { return arena ? 12 : fast(body.x); }
+    float reach() { return who.reach + .08f * (speed() - START_SPEED); }
+    int metres() { return (int) (body.x - startX + farther); }
+    boolean swinging() { return time - swungAt < who.swing; }
 
     // ---- building the rooftops ----
     private void fill() {
@@ -138,7 +174,7 @@ final class Run {
         int lesson = script == Chunks.LESSONS && c == script[scriptAt - 1] ? scriptAt - 1 : -1;
         for (Chunks.Seg s : c.segs) {
             Roof a = roofs.get(roofs.size() - 1);
-            float v = speedAt(a.end()), g = stretch(a.end()) * v, along = v * 1.1f / stretch(a.end());
+            float v = fast(a.end()), g = stretch(a.end()) * v, along = v * 1.1f / stretch(a.end());
             Roof r = new Roof();
             r.x = a.end() + s.gap * g;
             r.w = s.roof * along;
@@ -186,32 +222,41 @@ final class Run {
     void step(boolean pressed, boolean held) {
         prevX = body.x; prevY = body.y;
         if (over) return;
-        if (moment != null) { during(); return; }
-        time += DT;
+        sceneTime += DT;
         if (caught) {
-            body.y += Math.min(9, (time - netAt) * 7) * DT;
-            body.x += 3 * DT;
-            if (time - netAt > 1.5f) { over = true; say(events, CAUGHT, body); }
+            caughtFor += DT;
+            time += DT;
+            Body b = scene == BOSS_FIGHT ? boss.stage.body : body;
+            if (boss != null) { boss.stage.prevX = b.x; boss.stage.prevY = b.y; }
+            b.y += Math.min(9, caughtFor * 7) * DT;
+            b.x += 3 * DT;
+            if (caughtFor > 1.5f) { over = true; say(events, CAUGHT, body); }
             return;
         }
+        if (moment != null) { during(); return; }
+        if (scene != ROOF) { elsewhere(pressed, held); return; }
+        time += DT;
         if (pressed) { before.set(body); touchedAt = time; }
         step(body, pressed, held, events);
+        if (arena) return;
+        rested += DT;
         fill();
         if (body.state != BONK) {
             eat();
             fight();
-            if (energy >= FULL) ready = true;
-            energy -= drainAt(body.x) * DT;
-            if (ready && safeSpot()) {
-                ready = false;
-                moment = new Moment(rng, moments++);
-                say(events, MOMENT, body);
-                return;
+            if (energy >= FULL && !ready) { ready = true; say(READY); }
+            energy -= drainAt(body.x) * who.drain * DT;
+            if (rested > REST && safeSpot()) {
+                if (ready) {
+                    ready = false; rested = 0;
+                    moment = new Moment(rng, moments++);
+                    say(MOMENT);
+                    return;
+                }
+                if (moments >= nextBoss) { nextBoss = moments + NEXT_BOSS; go(TO_BOSS); return; }
+                if (body.x - startX > nextStreet) { nextStreet = (int) (body.x - startX) + NEXT_STREET; go(ZIP); say(ZIPPED); return; }
             }
-            if (energy <= 0) {
-                energy = 0; caught = true; netAt = time; body.state = NET;
-                say(events, NETTED, body);
-            }
+            starve();
         }
         if (body.y < floorUnder(body.x) - 9) { over = true; say(events, FELL, body); }
     }
@@ -233,6 +278,7 @@ final class Run {
             if (m.struck == m.leapers.size()) { perfects++; say(events, PERFECT, body); }
         }
         if (!m.done) return;
+        rested = 0;
         energy = AFTER_MOMENT + PER_HIT * m.hits.size() + (m.perfect() ? PERFECT_BONUS : 0);
         moment = null;
         resumedAt = time;
@@ -241,9 +287,59 @@ final class Run {
     /** How fast time runs. It eases back in after a Senior Moment. */
     float pace() { return moment != null ? 1 : Math.min(1, .3f + (time - resumedAt) * 1.6f); }
 
+    private void starve() {
+        if (energy > 0) return;
+        energy = 0; caught = true;
+        if (scene == ROOF) body.state = NET;
+        if (boss != null) boss.stage.body.state = NET;
+        say(events, NETTED, scene == BOSS_FIGHT ? boss.stage.body : body);
+    }
+    private void go(int to) { scene = to; sceneTime = 0; say(SCENE); }
+    private void backToRoof() {
+        street = null; boss = null; rested = 0;
+        resumedAt = time;
+        safeUntil = time + 1;
+        go(ROOF);
+    }
+    /** Everything that isn't the rooftops. The roof run is frozen meanwhile, so coming back is always fair. */
+    private void elsewhere(boolean pressed, boolean held) {
+        if (scene == ZIP) {
+            if (sceneTime >= ZIP_TIME) { street = new Street(rng, streets++); go(STREET); }
+        } else if (scene == TO_BOSS) {
+            if (sceneTime >= TO_BOSS_TIME) { boss = new Boss(rng, bosses, who); go(BOSS_FIGHT); }
+        } else if (scene == STREET) {
+            int w = street.whacks, c = street.sweets;
+            float change = street.step(DT);
+            whacks += street.whacks - w; sweets += street.sweets - c;
+            farther += street.speed * DT;
+            events.addAll(street.events); street.events.clear();
+            energy = Math.min(FULL, energy + change);
+            if (street.launchedAt < 0) { energy -= drainAt(body.x) * who.drain * DT; starve(); }
+            if (street.done) backToRoof();
+        } else {
+            energy = Math.min(FULL, energy + boss.step(pressed, held));
+            farther += boss.stage.speed() * DT;
+            events.addAll(boss.stage.events); boss.stage.events.clear();
+            if (boss.beatenAt < 0) { if (boss.time > Boss.INTRO) energy -= DRAIN * .6f * who.drain * DT; starve(); }
+            if (boss.done) { bosses++; energy = Math.min(FULL - 5, energy + BOSS_PRIZE); backToRoof(); }
+        }
+    }
+    /** 0 = the whole screen shows, 1 = black. */
+    float iris() {
+        float in = 1 - sceneTime / IRIS, out = 0;
+        if (scene == ZIP) out = (sceneTime - ZIP_TIME + IRIS) / IRIS;
+        if (scene == TO_BOSS) out = (sceneTime - TO_BOSS_TIME + IRIS) / IRIS;
+        if (scene == STREET && street.launchedAt >= 0) out = (street.time - street.launchedAt - Street.LAUNCH_TIME + IRIS) / IRIS;
+        if (scene == BOSS_FIGHT && boss.beatenAt >= 0) out = (boss.time - boss.beatenAt - Boss.BEATEN_TIME + IRIS) / IRIS;
+        if (scene == ZIP || scene == TO_BOSS) in = 0;
+        return Math.max(0, Math.min(1, Math.max(in, out)));
+    }
+
     /** Swing the purse. undoJump: this came from a swipe, so take back the jump its first touch started. */
     void swing(boolean undoJump) {
         if (over || caught || moment != null || body.state == BONK) return;
+        if (scene == BOSS_FIGHT) { boss.stage.swing(undoJump); return; }
+        if (scene != ROOF) return;
         if (undoJump && time - touchedAt < UNDO && body.state == AIR) {
             if (before.state == GROUND) {
                 // Only if she can be put back on this roof. At the very edge the jump stands.
@@ -256,7 +352,7 @@ final class Run {
             body.buffer = 0;
         }
         touchedAt = -9;
-        if (time - swungAt < SWING_AGAIN) return;
+        if (time - swungAt < who.again) return;
         swungAt = time;
         say(events, SWUNG, body);
     }
@@ -282,7 +378,7 @@ final class Run {
                 if (f.kind == Chunks.ORDERLY) {
                     f.hitAt = time; f.hitX = x;
                     whacks++;
-                    energy = Math.min(FULL, energy + WHACK);
+                    energy = Math.min(FULL, energy + WHACK + who.bonus);
                     events.add(new Event(WHACKED, x, f.y + 1.2f));
                     continue;
                 }
@@ -305,7 +401,7 @@ final class Run {
     /** Moves any body through this run's rooftops. The bot passes a copy and null events. */
     void step(Body b, boolean pressed, boolean held, List<Event> out) {
         if (b.state == BONK) { b.vy = Math.max(-MAX_FALL, b.vy - GRAVITY * DT); b.y += b.vy * DT; return; }
-        b.x += speedAt(b.x) * DT;
+        b.x += (arena ? 12 : fast(b.x)) * DT;
         b.buffer = pressed ? BUFFER : b.buffer - DT;
         b.coyote -= DT;
 
@@ -326,7 +422,7 @@ final class Run {
 
         if (b.buffer > 0) {
             if (b.state == GROUND || (b.state == AIR && b.coyote > 0)) {
-                b.state = AIR; b.vy = JUMP; b.jumps = 1; b.buffer = 0; b.coyote = 0;
+                b.state = AIR; b.vy = who.jump; b.jumps = 1; b.buffer = 0; b.coyote = 0;
                 say(out, JUMPED, b);
             } else if (b.state == AIR && b.jumps > 0 && pressed && !aboutToLand(b)) {
                 b.vy = DOUBLE; b.jumps--; b.buffer = 0;
@@ -356,10 +452,10 @@ final class Run {
     }
     private boolean aboutToLand(Body b) {
         if (b.vy >= 0) return false;
-        Roof r = roofAt(b.x + speedAt(b.x) * EARLY);
+        Roof r = roofAt(b.x + fast(b.x) * EARLY);
         return r != null && b.y >= r.y && b.y + b.vy * EARLY - GRAVITY * EARLY * EARLY / 2 <= r.y;
     }
-    private static void say(List<Event> out, int type, Body b) { if (out != null) out.add(new Event(type, b.x, b.y)); }
+    static void say(List<Event> out, int type, Body b) { if (out != null) out.add(new Event(type, b.x, b.y)); }
 
     Roof roofAt(float x) {
         for (Roof r : roofs) if (x + HALF > r.x && x - HALF < r.end()) return r;
