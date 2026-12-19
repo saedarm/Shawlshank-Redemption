@@ -24,7 +24,7 @@ import com.badlogic.gdx.math.Vector3;
 public class Shawlshank extends ApplicationAdapter {
     // test flags, set by the desktop launcher
     public boolean solo, autoplay, skipLessons;
-    public float startAt, shotTime, startEnergy = Run.FULL;
+    public float startAt, shotTime, startEnergy = Run.START_ENERGY;
     public long seed;
     public String shotFile;
 
@@ -60,7 +60,7 @@ public class Shawlshank extends ApplicationAdapter {
         save = Gdx.app.getPreferences("shawlshank");
         twoThumbs = save.getBoolean("twoThumbs", false);
         taught = save.getBoolean("taught", false);
-        best = save.getInteger("bestStep2", 0); // step 1 had no helicopter, so its record doesn't count
+        best = save.getInteger("bestStep3", 0); // the rules changed, so older records don't count
         float px = Gdx.graphics.getHeight() / UI_H; // fonts at the screen's real pixel size
         FreeTypeFontGenerator g = new FreeTypeFontGenerator(Gdx.files.internal("fonts/LilitaOne-Regular.ttf"));
         big = font(g, Math.round(64 * px), 1 / px);
@@ -95,6 +95,7 @@ public class Shawlshank extends ApplicationAdapter {
         @Override public boolean touchDown(int x, int y, int pointer, int button) {
             ui.unproject(touch.set(x, y, 0));
             if (state == RUNNING) {
+                if (run.moment != null && !pauseBox.contains(touch.x, touch.y)) { finger = pointer; yarn(x, y); return true; }
                 if (pauseBox.contains(touch.x, touch.y)) { state = PAUSED; held = false; return true; }
                 if (twoThumbs && touch.x > uiW / 2) { run.swing(false); finger2 = pointer; return true; }
                 pressed = held = true; finger = pointer;
@@ -112,6 +113,7 @@ public class Shawlshank extends ApplicationAdapter {
         }
         /** A quick move to the right swings the purse. Works at the start of a touch or in the middle of a hold. */
         @Override public boolean touchDragged(int x, int y, int pointer) {
+            if (run.moment != null && state == RUNNING) { if (finger < 0) finger = pointer; if (pointer == finger) yarn(x, y); return true; }
             if (pointer != finger || state != RUNNING || twoThumbs || swiped) return true;
             if (clock - flickAt > .12f) { flickX = x; flickY = y; flickAt = clock; } // too slow to be a swipe
             float dx = x - flickX;
@@ -124,7 +126,7 @@ public class Shawlshank extends ApplicationAdapter {
             return true;
         }
         @Override public boolean touchUp(int x, int y, int pointer, int button) {
-            if (pointer == finger) { held = false; finger = -1; }
+            if (pointer == finger) { if (run.moment != null && state == RUNNING) run.moment.lift(); held = false; finger = -1; }
             return true;
         }
         @Override public boolean touchCancelled(int x, int y, int pointer, int button) { return touchUp(x, y, pointer, button); }
@@ -142,21 +144,30 @@ public class Shawlshank extends ApplicationAdapter {
         @Override public boolean keyUp(int key) { if (key == Input.Keys.SPACE) held = false; return true; }
     }
 
+    /** Screen place to metres from her feet. */
+    private void yarn(int x, int y) {
+        view.cam.unproject(touch.set(x, y, 0));
+        run.moment.draw(touch.x - run.body.x, touch.y - run.body.y);
+    }
+
     @Override public void render() {
         float dt = Math.min(Gdx.graphics.getDeltaTime(), .1f);
         if (shotFile != null) dt = 1 / 60f; // screenshots don't depend on how fast this PC is
         clock += dt; wait -= dt;
         if (state == RUNNING && freeze > 0) freeze -= dt; // a hit stops time for a blink
         else if (state == RUNNING) {
-            bank += dt;
+            bank += dt * run.pace();
             while (bank >= Run.DT && state == RUNNING) {
                 bank -= Run.DT;
                 if (bot != null) { bot.think(run); pressed = bot.pressed; held = bot.held; if (bot.swing) run.swing(false); }
+                if (run.moment != null) { pressed = held = false; swiped = true; } // a finger already down doesn't jump afterwards
                 run.step(pressed, held);
                 pressed = false;
                 for (Run.Event e : run.events) {
                     view.event(e);
                     if (bot != null && (e.type == Run.LANDED || e.type == Run.VAULTED)) bot.landed();
+                    if (e.type == Run.STRUCK) buzz(25);
+                    if (e.type == Run.MOMENT) buzz(120);
                     if (e.type == Run.WHACKED) { freeze = .05f; buzz(25); }
                     if (e.type == Run.BUMPED || e.type == Run.NETTED || e.type == Run.BONKED) buzz(70);
                     if (e.type == Run.FELL || e.type == Run.CAUGHT) ended();
@@ -187,7 +198,7 @@ public class Shawlshank extends ApplicationAdapter {
         // Lessons are done once she has got past the last one.
         if (!taught && bot == null && run.metres() > 135) { taught = true; save.putBoolean("taught", true).flush(); }
         newBest = run.metres() > best;
-        if (newBest && bot == null) { best = run.metres(); save.putInteger("bestStep2", best).flush(); }
+        if (newBest && bot == null) { best = run.metres(); save.putInteger("bestStep3", best).flush(); }
     }
 
     private void overlay(float aspect) {
@@ -201,7 +212,7 @@ public class Shawlshank extends ApplicationAdapter {
         shapes.begin(ShapeRenderer.ShapeType.Filled);
         if (state != RUNNING) { shapes.setColor(INK.r, INK.g, INK.b, state == TITLE ? .35f : .55f); shapes.rect(0, 0, uiW, UI_H); }
         if (state == RUNNING) {
-            energyBar(uiW / 2 - 150);
+            if (run.moment == null) energyBar(uiW / 2 - 150); else clockBar();
             shapes.setColor(CREAM); shapes.rect(r - 34, UI_H - 62, 10, 34); shapes.rect(r - 14, UI_H - 62, 10, 34);
         }
         if (state == TITLE || state == FALLEN) for (int i = 0; i < 2; i++) {
@@ -215,25 +226,40 @@ public class Shawlshank extends ApplicationAdapter {
         batch.begin();
         if (state == RUNNING) {
             text(small, run.metres() + " m", l, UI_H - 30, 0, CREAM);
+            Moment m = run.moment;
+            if (run.ready) text(small, "SENIOR MOMENT COMING...", uiW / 2, UI_H - 72, 1, YELLOW);
+            if (m != null && m.phase == Moment.INTRO) text(big, "SENIOR MOMENT!", uiW / 2, UI_H - 60, 1, YELLOW);
+            if (m != null && m.phase == Moment.DRAW && m.line.isEmpty()) text(small, "Draw one line of yarn through them. Don't run out!", uiW / 2, 60, 1, Color.WHITE);
+            if (m != null && m.phase == Moment.DRAW && m.yarnLeft <= 0) text(small, "Out of yarn! Let go.", uiW / 2, 60, 1, YELLOW);
+            if (m != null && m.phase == Moment.OUT) text(big, m.perfect() ? "PERFECT!" : m.hits.isEmpty() ? "SHE FORGOT." : m.hits.size() + " OF " + m.leapers.size(), uiW / 2, UI_H - 60, 1, YELLOW);
         } else if (state == PAUSED) {
             text(big, "PAUSED", uiW / 2, 330, 1, YELLOW);
             text(small, "Tap to keep running. Back quits.", uiW / 2, 250, 1, CREAM);
         } else {
             boolean title = state == TITLE;
             text(big, title ? "THE SHAWLSHANK REDEMPTION" : (run.caught ? "CAUGHT AT " : "FELL AT ") + run.metres() + " m", uiW / 2, 460, 1, YELLOW);
-            text(small, title ? "Step 2: candy, purse and helicopter" : line, uiW / 2, 378, 1, CREAM);
+            text(small, title ? "Step 3: Senior Moments" : line, uiW / 2, 378, 1, CREAM);
             if (best > 0) text(small, !title && newBest ? "New best!" : "Best: " + best + " m", uiW / 2, 292, 1, newBest && !title ? YELLOW : CREAM);
-            if (!title) text(small, "Orderlies whacked: " + run.whacks + "     Candy: " + run.sweets, uiW / 2, 335, 1, CREAM);
+            if (!title) text(small, "Orderlies whacked: " + run.whacks + "     Candy: " + run.sweets + "     Senior Moments: " + run.moments, uiW / 2, 335, 1, CREAM);
             if (clock % 1.2f < .85f) text(small, title ? "TAP TO ESCAPE" : "TAP TO TRY AGAIN", uiW / 2, 215, 1, Color.WHITE);
             text(small, "How to swing your purse", uiW / 2, 130, 1, CREAM);
             for (int i = 0; i < 2; i++) text(small, i == 0 ? "SWIPE RIGHT" : "TAP RIGHT HALF", swingBox[i].x + 125, swingBox[i].y + 40, 1, INK);
         }
         batch.end();
     }
+    /** Time left to draw. */
+    private void clockBar() {
+        Moment m = run.moment;
+        if (m.phase != Moment.DRAW) return;
+        float w = 420 * m.drawLeft();
+        shapes.setColor(INK); shapes.rect(uiW / 2 - 214, UI_H - 52, 428, 20);
+        shapes.setColor(m.drawLeft() < .3f ? RED : YELLOW); shapes.rect(uiW / 2 - w / 2, UI_H - 48, w, 12);
+    }
     private void energyBar(float x) {
         float y = UI_H - 56, w = 300, h = 26, e = run.energy / Run.FULL;
         barShown += (e - barShown) * .2f;
         boolean low = run.energy < Run.CHOPPER_AT;
+        if (run.ready && clock % .3f < .15f) { shapes.setColor(YELLOW); shapes.rect(x - 8, y - 8, w + 16, h + 16); }
         if (low && clock % .4f < .2f) { shapes.setColor(RED); shapes.rect(x - 8, y - 8, w + 16, h + 16); }
         shapes.setColor(INK); shapes.rect(x - 4, y - 4, w + 8, h + 8);
         shapes.setColor(CREAM); shapes.rect(x, y, w * Math.max(barShown, e), h); // shows what was just lost

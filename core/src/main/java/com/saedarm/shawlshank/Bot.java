@@ -26,6 +26,7 @@ final class Bot {
 
     void think(Run run) {
         pressed = swing = false;
+        if (run.moment != null) { moment(run.moment); return; }
         Run.Body b = run.body;
         foes(run);
         if (b.state == Run.GROUND) {
@@ -40,6 +41,29 @@ final class Bot {
         boolean want = (clock >= press1 && clock < release1) || (clock >= press2 && clock < release2);
         pressed = want && !held;
         held = want;
+    }
+
+    /** Draws the shortest route. A worse player loses the thread partway through. */
+    private Moment drawing;
+    private float drawn;
+    private int upTo;
+    private void moment(Moment m) {
+        held = false;
+        if (m != drawing) { drawing = m; drawn = 0; upTo = m.route.length; while (upTo > 1 && rng.nextFloat() < lapse * .6f) upTo--; }
+        if (m.phase != Moment.DRAW) return;
+        drawn += Run.DT * 14;
+        Moment.Leaper a = m.leapers.get(m.route[0]);
+        if (m.line.isEmpty()) m.draw(a.x, a.y + 1);
+        float left = drawn;
+        for (int i = 1; i < upTo; i++) {
+            Moment.Leaper b = m.leapers.get(m.route[i]);
+            float d = (float) Math.hypot(b.x - a.x, b.y - a.y), t = Math.min(1, left / d);
+            if (t < 1) { m.draw(a.x + (b.x - a.x) * t, a.y + 1 + (b.y - a.y) * t); return; }
+            left -= d;
+            a = b;
+        }
+        m.draw(a.x, a.y + 1);
+        m.lift();
     }
 
     /** Swing at orderlies, hop over carts. */

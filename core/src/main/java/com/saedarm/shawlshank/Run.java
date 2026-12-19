@@ -23,12 +23,15 @@ final class Run {
     static final float BOARD_LOW = 1.0f, BOARD_HIGH = 4.6f; // billboard edges above the roof before it
 
     // ---- energy ----
-    static final float FULL = 100;
-    static final float DRAIN = 3.2f, DRAIN_LATE = 8.5f, DRAIN_LATE_AT = 3000; // a second, at the start and by this many metres
-    static final float CANDY = 3, WHACK = 8, BUMP = 18;
+    static final float FULL = 100, START_ENERGY = 60; // full = Senior Moment
+    static final float DRAIN = 3.2f, DRAIN_LATE = 9.5f, DRAIN_LATE_AT = 3000; // a second, at the start and by this many metres
+    static final float CANDY = 3.5f, WHACK = 12, BUMP = 18;
     static final float CHOPPER_AT = 45;   // below this the helicopter starts closing in
     static final float SAFE_AFTER_BUMP = 1.2f;
     static final float FOE_CHANCE = .45f; // how often the next piece is one with foes
+
+    // ---- Senior Moment ----
+    static final float AFTER_MOMENT = 50, PER_HIT = 4, PERFECT_BONUS = 8; // energy she comes out with
 
     // ---- purse ----
     static final float SWING = .26f, SWING_AGAIN = .36f; // how long it hits, how soon she can swing again
@@ -37,7 +40,8 @@ final class Run {
 
     // ---- events for the screen ----
     static final int JUMPED = 0, DOUBLED = 1, LANDED = 2, VAULTED = 3, BOARDED = 4, HOPPED = 5, BONKED = 6, FELL = 7,
-        SWUNG = 8, WHACKED = 9, CLANGED = 10, BUMPED = 11, ATE = 12, NETTED = 13, CAUGHT = 14;
+        SWUNG = 8, WHACKED = 9, CLANGED = 10, BUMPED = 11, ATE = 12, NETTED = 13, CAUGHT = 14,
+        MOMENT = 15, STRUCK = 16, PERFECT = 17, MOMENT_OVER = 18;
     static final class Event { final int type; final float x, y; Event(int t, float x, float y) { type = t; this.x = x; this.y = y; } }
 
     static final class Roof { float x, y, w, hintX; int style, hint = -1; float end() { return x + w; } }
@@ -68,9 +72,11 @@ final class Run {
     final List<Event> events = new ArrayList<>();
     final Body body = new Body();
     final float startX;
-    float prevX, prevY, time, energy = FULL, swungAt = -9, safeUntil, netAt;
-    int whacks, sweets, bumps;
-    boolean over, caught;
+    float prevX, prevY, time, energy = START_ENERGY, swungAt = -9, safeUntil, netAt;
+    int whacks, sweets, bumps, moments, perfects;
+    boolean over, caught, ready; // ready: the bar filled, waiting for a safe spot
+    Moment moment;
+    private float resumedAt = -9;
     private final Body before = new Body(); // as she was when the last touch began
     private float touchedAt = -9;
     private final Random rng;
@@ -180,6 +186,7 @@ final class Run {
     void step(boolean pressed, boolean held) {
         prevX = body.x; prevY = body.y;
         if (over) return;
+        if (moment != null) { during(); return; }
         time += DT;
         if (caught) {
             body.y += Math.min(9, (time - netAt) * 7) * DT;
@@ -193,7 +200,14 @@ final class Run {
         if (body.state != BONK) {
             eat();
             fight();
+            if (energy >= FULL) ready = true;
             energy -= drainAt(body.x) * DT;
+            if (ready && safeSpot()) {
+                ready = false;
+                moment = new Moment(rng, moments++);
+                say(events, MOMENT, body);
+                return;
+            }
             if (energy <= 0) {
                 energy = 0; caught = true; netAt = time; body.state = NET;
                 say(events, NETTED, body);
@@ -202,9 +216,34 @@ final class Run {
         if (body.y < floorUnder(body.x) - 9) { over = true; say(events, FELL, body); }
     }
 
+    /** On a roof, with room ahead and nobody close, so nothing nasty is waiting when time starts again. */
+    private boolean safeSpot() {
+        if (body.state != GROUND) return false;
+        Roof r = roofAt(body.x);
+        if (r == null || r.end() - body.x < speed() * .75f) return false;
+        for (Foe f : foes) if (!f.down() && !f.passed && Math.abs(f.at(body.x) - body.x) < speed()) return false;
+        return true;
+    }
+    private void during() {
+        Moment m = moment;
+        Moment.Leaper l = m.step(DT);
+        if (l != null) {
+            whacks++;
+            events.add(new Event(STRUCK, body.x + l.x, body.y + l.y + 1));
+            if (m.struck == m.leapers.size()) { perfects++; say(events, PERFECT, body); }
+        }
+        if (!m.done) return;
+        energy = AFTER_MOMENT + PER_HIT * m.hits.size() + (m.perfect() ? PERFECT_BONUS : 0);
+        moment = null;
+        resumedAt = time;
+        say(events, MOMENT_OVER, body);
+    }
+    /** How fast time runs. It eases back in after a Senior Moment. */
+    float pace() { return moment != null ? 1 : Math.min(1, .3f + (time - resumedAt) * 1.6f); }
+
     /** Swing the purse. undoJump: this came from a swipe, so take back the jump its first touch started. */
     void swing(boolean undoJump) {
-        if (over || caught || body.state == BONK) return;
+        if (over || caught || moment != null || body.state == BONK) return;
         if (undoJump && time - touchedAt < UNDO && body.state == AIR) {
             if (before.state == GROUND) {
                 // Only if she can be put back on this roof. At the very edge the jump stands.

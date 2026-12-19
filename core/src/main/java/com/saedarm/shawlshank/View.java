@@ -50,6 +50,7 @@ final class View {
             case Run.WHACKED: puffs(e, 8, 5f); shake = .35f; pop(WHACKS[MathUtils.random(WHACKS.length - 1)], e); break;
             case Run.CLANGED: puffs(e, 3, 2f); pop("CLANG! JUMP IT!", e); break;
             case Run.BUMPED: puffs(e, 8, 4f); shake = .6f; hurt = 1; pop("OOF!", e); break;
+            case Run.STRUCK: puffs(e, 10, 6f); shake = .4f; pop(WHACKS[MathUtils.random(WHACKS.length - 1)], e); break;
             case Run.NETTED: shake = .5f; pop("GOTCHA!", e); break;
         }
     }
@@ -107,17 +108,22 @@ final class View {
             puff[i] += puff[i + 2] * dt; puff[i + 1] += puff[i + 3] * dt; puff[i + 4] -= dt * 2.6f;
             s.setColor(LIP); s.circle(puff[i], puff[i + 1], .2f * Math.max(0, puff[i + 4]), 12);
         }
-        if (run.swinging()) swoosh(px, py, (run.time - run.swungAt) / Run.SWING, run.reach());
+        Moment m = run.moment;
+        if (m != null) { moment(m, px, py, left, low, w, h); px += m.herX(); py += m.herY(); }
+        float sw = swingAt(run);
+        if (sw >= 0) swoosh(px, py, sw, run.reach());
         legs += Math.max(0, px - lastX) * 2.3f; lastX = px;
         squash *= (float) Math.exp(-11 * dt);
         boolean blink = run.time < run.safeUntil && (int) (run.time * 14) % 2 == 0;
         if (!blink) dolores(px, py, b, run);
         if (run.caught) net(px, py);
+        if (m != null && m.phase == Moment.DRAW) yarnLeft(m, px, py);
         s.end();
         com.badlogic.gdx.Gdx.gl.glEnable(com.badlogic.gdx.graphics.GL20.GL_BLEND);
         hurt = Math.max(0, hurt - dt * 2.5f);
         if (hurt > 0) { s.begin(ShapeType.Filled); s.setColor(RED.r, RED.g, RED.b, hurt * .35f); s.rect(left - 1, low - 1, w + 2, h + 2); s.end(); }
         batch.begin();
+        if (m != null) for (Moment.Leaper l : m.hits) if (l.hitAt < 0) text("" + (l.order + 1), px - m.herX() + l.x + 1.2f, py - m.herY() + l.y + 2.1f, .8f, LIT);
         for (int i = 0; i < popText.length; i++) if (pops[i * 3 + 2] > 0) {
             float life = pops[i * 3 + 2] -= dt * 1.4f;
             pops[i * 3 + 1] += dt * 1.5f;
@@ -196,11 +202,14 @@ final class View {
             for (int i = 0; i < 2; i++) ball(-.36f + i * .72f, 1.02f, .2f, i == 0 ? SWEETS[2] : SWEETS[3]); // jello
             return;
         }
-        float step = f.down() ? .4f : MathUtils.sin(run.time * 7 + f.style) * .18f;
+        orderly(f.down() ? .4f : MathUtils.sin(run.time * 7 + f.style) * .18f, f.down());
+    }
+    /** Drawn at ox, oy with the turn already set. */
+    private void orderly(float step, boolean armsUp) {
         limb(.1f, .75f, .1f + step, .1f, .1f, SCRUBS); limb(-.1f, .75f, -.1f - step, .1f, .1f, SCRUBS);
         quad(SCRUBS, -.3f, 1.4f, .3f, 1.4f, .3f, .65f, -.3f, .65f);
-        limb(.15f, 1.3f, -.55f, f.down() ? 1.7f : 1.25f, .09f, SKIN);
-        limb(-.15f, 1.3f, -.6f, f.down() ? 1.5f : .95f, .09f, SKIN);
+        limb(.15f, 1.3f, -.55f, armsUp ? 1.7f : 1.25f, .09f, SKIN);
+        limb(-.15f, 1.3f, -.6f, armsUp ? 1.5f : .95f, .09f, SKIN);
         ball(0, 1.75f, .3f, SKIN);
         quad(Color.WHITE, -.3f, 2.12f, .3f, 2.12f, .28f, 1.9f, -.28f, 1.9f);
         s.setColor(RED); s.rect(wx(0, 2.01f) - .03f, wy(0, 2.01f) - .09f, .06f, .18f); s.rect(wx(0, 2.01f) - .09f, wy(0, 2.01f) - .03f, .18f, .06f);
@@ -230,6 +239,62 @@ final class View {
         limb(0, 1.4f, 0, 1.65f, .05f, STEEL);
         float blade = 2.2f * Math.abs(MathUtils.cos(spin)) + .3f;
         s.setColor(INK); s.rectLine(wx(-blade, 1.7f), wy(-blade, 1.7f), wx(blade, 1.7f), wy(blade, 1.7f), .13f);
+    }
+    /** How far through a purse swing she is, 0 to 1, or -1. */
+    private static float swingAt(Run run) {
+        Moment m = run.moment;
+        if (m == null) return run.swinging() ? (run.time - run.swungAt) / Run.SWING : -1;
+        if (m.phase != Moment.HIT || m.struck == 0) return -1;
+        float t = (m.time - m.hits.get(m.struck - 1).hitAt) / .15f;
+        return t < 1 ? t : -1;
+    }
+
+    private void moment(Moment m, float px, float py, float left, float low, float w, float h) {
+        float fade = m.phase == Moment.INTRO ? Math.min(1, m.time / .3f) : m.phase == Moment.OUT ? Math.max(0, 1 - (m.time - m.at) / Moment.OUT_TIME) : 1;
+        com.badlogic.gdx.Gdx.gl.glEnable(com.badlogic.gdx.graphics.GL20.GL_BLEND);
+        s.setColor(SKY_TOP.r * .6f, SKY_TOP.g * .6f, SKY_TOP.b, .72f * fade); s.rect(left - 1, low - 1, w + 2, h + 2);
+        // rings spreading from her, so it's clear where she is
+        if (m.phase == Moment.DRAW) for (int i = 0; i < 2; i++) {
+            float r = (m.time * .7f + i * .5f) % 1;
+            s.setColor(1, 1, 1, .12f * (1 - r)); s.circle(px, py + 1, 1 + r * 2.2f, 40);
+        }
+        // the yarn: an ink edge, then the wool
+        for (int pass = 0; pass < 2; pass++) {
+            s.setColor(pass == 0 ? INK : SLIPPER);
+            float t = pass == 0 ? .34f : .2f;
+            for (int i = 0; i < m.line.size(); i++) {
+                float[] a = m.line.get(i);
+                s.circle(px + a[0], py + a[1], t / 2, 10);
+                if (i > 0) { float[] b = m.line.get(i - 1); s.rectLine(px + b[0], py + b[1], px + a[0], py + a[1], t); }
+            }
+        }
+        for (Moment.Leaper l : m.leapers) {
+            float in = m.phase == Moment.INTRO ? Math.min(1, m.time / (Moment.INTRO_TIME * .8f)) : 1, x, y, turn;
+            in = 1 - (1 - in) * (1 - in);
+            x = px + l.fromX + (l.x - l.fromX) * in;
+            y = py + l.fromY + (l.y - l.fromY) * in + MathUtils.sin(m.time * 2 + l.style) * .08f;
+            turn = (l.x > 0 ? 12 : -12) + MathUtils.sin(l.style) * 8;
+            if (l.hitAt >= 0) {
+                float t = m.time - l.hitAt;
+                x += t * 14; y += 13 * t - 19 * t * t; turn -= 620 * t;
+                if (t > 1.5f) continue;
+            } else if (m.phase == Moment.OUT) { float t = m.time - m.at; y -= 30 * t * t; turn += 200 * t; } // missed ones drop
+            else if (l.order >= 0) {
+                s.setColor(LIT);
+                for (int a = 0; a < 360; a += 12) s.rectLine(x + 1.3f * MathUtils.cosDeg(a), y + 1 + 1.3f * MathUtils.sinDeg(a),
+                    x + 1.3f * MathUtils.cosDeg(a + 13), y + 1 + 1.3f * MathUtils.sinDeg(a + 13), .13f);
+            }
+            ox = x; oy = y; cos = MathUtils.cosDeg(turn); sin = MathUtils.sinDeg(turn); sx = l.x < 0 ? -1 : 1; sy = 1;
+            orderly(.38f, true);
+        }
+        sx = 1;
+    }
+    /** The yarn ball by her shrinks as you draw. */
+    private void yarnLeft(Moment m, float px, float py) {
+        float r = .18f + .42f * m.yarnLeft / m.yarn, x = px - 1.2f, y = py + .6f;
+        s.setColor(INK); s.circle(x, y, r + .07f, 24);
+        s.setColor(SLIPPER); s.circle(x, y, r, 24);
+        s.setColor(LIP); for (int i = -1; i <= 1; i++) s.rectLine(x - r * .8f, y + i * r * .4f - r * .2f, x + r * .8f, y + i * r * .4f + r * .2f, .04f);
     }
     private void net(float x, float y) {
         s.setColor(LIP);
@@ -283,8 +348,9 @@ final class View {
 
     private void dolores(float x, float y, Run.Body b, Run run) {
         float time = run.time;
-        boolean running = b.state == Run.GROUND || b.state == Run.BOARD;
-        float lean = b.state == Run.BONK ? 60 : b.state == Run.BOARD ? 14 : running ? -8 : MathUtils.clamp(b.vy * 1.1f, -14, 10);
+        boolean dashing = run.moment != null && run.moment.phase >= Moment.HIT;
+        boolean running = !dashing && (b.state == Run.GROUND || b.state == Run.BOARD);
+        float lean = dashing ? -18 : b.state == Run.BONK ? 60 : b.state == Run.BOARD ? 14 : running ? -8 : MathUtils.clamp(b.vy * 1.1f, -14, 10);
         ox = x; oy = y + (running ? Math.abs(MathUtils.sin(legs)) * .08f : 0);
         cos = MathUtils.cosDeg(lean); sin = MathUtils.sinDeg(lean);
         sx = 1 + squash * .16f; sy = 1 - squash * .16f;
@@ -301,13 +367,14 @@ final class View {
         quad(SHAWL, -.24f, 1.44f, .27f, 1.42f, .3f, 1.15f, -.28f, 1.02f);
         float hx = -.15f + swing * .4f, hy = running ? .92f : 1.25f;
         float px = hx - .12f, py = hy - .38f;
-        if (run.swinging()) { // purse goes over the top and down in front
-            float a = 130 - 190 * Math.min(1, (run.time - run.swungAt) / Run.SWING * 1.5f);
+        float sw = swingAt(run);
+        if (sw >= 0) { // purse goes over the top and down in front
+            float a = 130 - 190 * Math.min(1, sw * 1.5f);
             hx = MathUtils.cosDeg(a) * .65f; hy = 1.25f + MathUtils.sinDeg(a) * .65f;
             px = MathUtils.cosDeg(a) * 1.5f; py = 1.25f + MathUtils.sinDeg(a) * 1.5f;
             limb(hx, hy, px, py, .03f, PURSE);
         }
-        ball(px, py, run.swinging() ? .3f : .21f, PURSE);
+        ball(px, py, sw >= 0 ? .3f : .21f, PURSE);
         limb(0, 1.25f, hx, hy, .08f, SKIN);                                                           // near arm
         ball(-.3f, 2.03f, .17f, HAIR); ball(-.03f, 1.78f, .36f, HAIR); ball(.1f, 1.7f, .28f, SKIN);
         ball(.22f, 1.74f, .11f, Color.WHITE); ball(.02f, 1.74f, .11f, Color.WHITE);

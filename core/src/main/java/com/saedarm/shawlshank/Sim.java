@@ -25,7 +25,7 @@ final class Sim {
                 Run.Roof mid = r.roofs.get(segs);
                 Bot b = new Bot(0, 0, 1);
                 while (!r.over && r.body.x < finish) {
-                    r.energy = Run.FULL;
+                    r.energy = 70;
                     tick(r, b);
                     int c = b.target != null && b.target.x <= mid.x ? i : j;
                     if (b.window > 0 && b.target.x < finish) { tight[c] = Math.min(tight[c], b.window); one[c] = Math.min(one[c], b.oneTouch); }
@@ -57,18 +57,18 @@ final class Sim {
         float[] sloppy = {.11f, .08f, .05f, 0}, lapse = {.5f, .25f, .08f, 0};
         for (int p = 0; p < who.length; p++) {
             float[] d = new float[runs];
-            int fell = 0, caught = 0, whacks = 0;
+            int fell = 0, caught = 0, whacks = 0, moments = 0, perfect = 0;
             for (int i = 0; i < runs; i++) {
                 Run r = new Run(1000 + i, 0, Chunks.WARM_UP);
                 Bot b = new Bot(sloppy[p], lapse[p], i);
                 while (!r.over && r.body.x < 6000) tick(r, b);
                 d[i] = r.body.x;
-                whacks += r.whacks;
+                whacks += r.whacks; moments += r.moments; perfect += r.perfects;
                 if (r.caught) caught++; else if (r.over) fell++;
             }
             Arrays.sort(d);
-            System.out.printf("  %-9s typical %4.0f m, worst tenth %4.0f, best tenth %4.0f | caught %d%%, fell %d%% | %d orderlies a run%n",
-                who[p], d[runs / 2], d[runs / 10], d[runs * 9 / 10], 100 * caught / runs, 100 * fell / runs, whacks / runs);
+            System.out.printf("  %-9s typical %4.0f m, worst tenth %4.0f, best tenth %4.0f | caught %d%%, fell %d%% | a run: %d orderlies, %.1f Senior Moments, %.1f perfect%n",
+                who[p], d[runs / 2], d[runs / 10], d[runs * 9 / 10], 100 * caught / runs, 100 * fell / runs, whacks / runs, moments / (float) runs, perfect / (float) runs);
         }
     }
 
