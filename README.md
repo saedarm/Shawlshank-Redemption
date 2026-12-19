@@ -2,7 +2,23 @@
 
 An Android rooftop runner made with libGDX. Grandmas break out of a nursing home and flee across the rooftops. Landscape, one thumb. The mechanics come from side-scrolling runners like Rooftop Run; the characters, art and name are original.
 
-**Status: step 1 of 7, the jump test.** Dolores runs, jumps, double jumps, runs along billboards and falls. There are no enemies, energy, sounds or real menus yet. The idea is in `intent.md` and the build order is in `plan.md`.
+**Status: step 2 of 7.** Dolores runs, jumps, swings her purse, eats hard candy and gets chased by the home's helicopter. No sound or real menus yet. The idea is in `intent.md` and the build order is in `plan.md`.
+
+## How a run works
+
+- She runs on her own and speeds up from 8 to 16 m/s over the first 1,300 m. Gaps get up to 28% longer by 2,500 m.
+- Energy drains all the time, faster the further she gets. Below 45 the helicopter closes in. At 0 it nets her and the run ends. Falling ends the run too.
+- The first run teaches one thing at a time. Get past 135 m once and later runs skip the lessons.
+
+| Thing | Energy |
+| --- | --- |
+| Drain | 3.2 a second at the start, 8.5 a second by 3,000 m |
+| Hard candy | +3 |
+| Whacking an orderly | +8 |
+| Running into an orderly or a cart | -18, then 1.2 s where nothing can hurt her |
+
+- **Orderlies** stand in the way. Hit them or jump them.
+- **Meal carts** roll at her. The purse just clangs off, so jump them.
 
 ## Controls
 
@@ -12,17 +28,19 @@ An Android rooftop runner made with libGDX. Grandmas break out of a nursing home
 | Hold | Higher, longer jump |
 | Tap again in the air | Second jump |
 | Hold while passing a billboard | Runs along it. Let go, or reach the end, and she hops off |
+| Swipe right | Swings the purse. Works in the air and in the middle of a hold |
 | Pause button or phone's Back | Pause. Back again returns to the title |
 
-On a PC: left mouse button or Space, Esc to pause.
+The title and results screens have a second option, **Tap right half**: left side of the screen jumps, right side swings.
 
-**Jump feel** (title and results screens): Floaty, Normal or Snappy. All three jump the same height; Snappy spends less time in the air. Gaps resize to match. This is for testing and goes away once one is picked.
+On a PC: left mouse button or Space jumps, drag right or F swings, Esc pauses.
 
 ## Forgiving rules
 
 - She can still jump 0.09 s after running off an edge.
 - A tap within 0.10 s of landing counts as the next jump, not a double jump.
 - If she misses a roof by less than 1 m, she scrambles up. More than that and she hits the wall and falls.
+- A swipe starts with a touch, and a touch starts a jump. If the swipe is seen within 0.18 s, the jump is taken back: she drops to the roof in about 0.1 s, or gets her second jump back if she was in the air.
 
 ## Building
 
@@ -30,11 +48,11 @@ Needs JDK 17+ and the Android SDK with platform 36. Set `ANDROID_HOME`, or put `
 
 ```
 ./gradlew android:assembleDebug   # APK -> android/build/outputs/apk/debug/android-debug.apk
-./gradlew core:sim                # bot checks, takes a few minutes
+./gradlew core:sim                # bot checks, about a minute
 ./gradlew lwjgl3:run              # test on a PC
 ```
 
-Test launcher flags: `--solo`, `--autoplay`, `--at METRES`, `--seed N`, `--shot file.png SECONDS`, `--size W H`.
+Test launcher flags: `--solo`, `--autoplay`, `--taught` (skip the lessons), `--at METRES`, `--energy 0-100`, `--seed N`, `--shot file.png SECONDS`, `--size W H`.
 
 The APKs sent so far were signed with `android/debug.keystore`, which is not in this repo because the repo is public. It is in `Shawlshank-source.zip`. Copy it into `android/` and your builds will install over those APKs. Without it, Gradle uses your own debug key, and you have to uninstall the old app first.
 
@@ -42,22 +60,30 @@ The APKs sent so far were signed with `android/debug.keystore`, which is not in 
 
 | File | What it does |
 | --- | --- |
-| `Run.java` | All the rules. Draws nothing. Feel numbers are at the top |
-| `Chunks.java` | The rooftop pieces, measured in seconds of running so timing is the same at any speed |
+| `Run.java` | All the rules. Draws nothing. The numbers to tune are at the top |
+| `Chunks.java` | The rooftop pieces and where foes stand, measured in seconds of running so timing is the same at any speed |
 | `Bot.java` | Plays the game by testing jumps on a copy of Dolores |
 | `Sim.java` | Runs the checks below |
 | `View.java` | Draws the run with plain shapes |
 | `Shawlshank.java` | Screens, touch input, main loop |
 
-`Run` adds an event (jumped, landed, fell...) to a list when something happens. The screen turns events into effects.
+`Run` adds an event (jumped, whacked, caught...) to a list when something happens. The screen turns events into effects and vibration.
 
 ## Last check
 
-- All 2,601 combinations of chunk pair, speed and jump feel can be cleared.
-- A gap is on screen at least 1.33 s before she reaches it.
-- Speed goes from 8 to 16 m/s over 1,300 m. Gaps get up to 28% longer by 2,500 m.
-- A bot whose thumb is off by 50 ms almost never dies. At 80 ms, 30% of the runs that pass 1,300 m die before 4,000 m. The bot always picks the best jump, so people will fall much more.
+- All 1,875 combinations of chunk pair and speed can be cleared without getting hurt.
+- A gap is on screen at least 1.24 s before she reaches it.
+- 100 bot runs for each kind of pretend player:
+
+| Player | Thumb off by | Misses foes | Typical run | Best tenth |
+| --- | --- | --- | --- | --- |
+| Beginner | 110 ms | 50% | 404 m | 666 m |
+| Decent | 80 ms | 25% | 727 m | 1,402 m |
+| Good | 50 ms | 8% | 1,533 m | 2,011 m |
+| Perfect | 0 | never | 1,827 m | 2,277 m |
+
+Bots don't go out of their way for candy, and they pick the best jump every time, so real runs will differ.
 
 ## Not tested yet
 
-Nothing has been run on a real phone: touch delay, 120 Hz and the camera cutout need checking on the S23.
+Nothing has been run on a real phone: touch delay, swipes, vibration, 120 Hz and the camera cutout need checking on the S23.

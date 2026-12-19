@@ -4,7 +4,7 @@ import com.badlogic.gdx.backends.lwjgl3.Lwjgl3Application;
 import com.badlogic.gdx.backends.lwjgl3.Lwjgl3ApplicationConfiguration;
 import com.saedarm.shawlshank.Shawlshank;
 
-/** Flags: --solo, --autoplay, --at METRES (start further in), --seed N, --shot file.png SECONDS, --size W H */
+/** Flags: --solo, --autoplay, --at METRES (start further in), --seed N, --energy 0-100, --taught (skip the lessons), --shot file.png SECONDS, --size W H */
 public class Launcher {
     public static void main(String[] args) {
         Shawlshank g = new Shawlshank();
@@ -14,6 +14,8 @@ public class Launcher {
             case "--autoplay": g.autoplay = true; break;
             case "--at": g.startAt = Float.parseFloat(args[++i]); break;
             case "--seed": g.seed = Long.parseLong(args[++i]); break;
+            case "--energy": g.startEnergy = Float.parseFloat(args[++i]); break;
+            case "--taught": g.skipLessons = true; break;
             case "--shot": g.shotFile = args[++i]; g.shotTime = Float.parseFloat(args[++i]); break;
             case "--size": w = Integer.parseInt(args[++i]); h = Integer.parseInt(args[++i]); break;
         }

@@ -14,16 +14,20 @@ final class Bot {
     private final Random rng;
     private final Run.Body ghost = new Run.Body();
     Run.Roof target;
-    private float press1, release1, press2, release2, clock;
+    private float press1 = -1, release1 = -1, press2 = -1, release2 = -1, clock;
     /** Seconds of slack on the jump it just chose. 0 = no way across found. */
     float window, oneTouch; // oneTouch: the same, without a second tap
-    boolean pressed, held;
+    boolean pressed, held, swing;
+    private final float lapse; // chance of not reacting to a foe
+    private Run.Foe seen;
+    private boolean asleep;
 
-    Bot(float sloppy, long seed) { this.sloppy = sloppy; rng = new Random(seed); }
+    Bot(float sloppy, float lapse, long seed) { this.sloppy = sloppy; this.lapse = lapse; rng = new Random(seed); }
 
     void think(Run run) {
-        pressed = false;
+        pressed = swing = false;
         Run.Body b = run.body;
+        foes(run);
         if (b.state == Run.GROUND) {
             Run.Roof here = run.roofAt(b.x), next = run.roofAfter(b.x);
             if (here != null && next != null && next != target) {
@@ -36,6 +40,21 @@ final class Bot {
         boolean want = (clock >= press1 && clock < release1) || (clock >= press2 && clock < release2);
         pressed = want && !held;
         held = want;
+    }
+
+    /** Swing at orderlies, hop over carts. */
+    private void foes(Run run) {
+        Run.Body b = run.body;
+        Run.Foe next = null;
+        for (Run.Foe f : run.foes) if (!f.down() && !f.passed && f.at(b.x) > b.x) { next = f; break; }
+        if (next == null) return;
+        if (next != seen) { seen = next; asleep = rng.nextFloat() < lapse; }
+        float away = next.at(b.x) - b.x, v = run.speed();
+        if (asleep) return;
+        if (next.kind == Chunks.ORDERLY) swing = away < run.reach() * .8f && Math.abs(b.y - next.y) < 2 && run.time - run.swungAt > Run.SWING_AGAIN;
+        else if (b.state == Run.GROUND && away < v * .27f && clock > release1 && b.y - next.y < .5f && b.y - next.y > -.5f) {
+            clock = 0; press1 = 0; release1 = .2f; press2 = release2 = 1e9f;
+        }
     }
 
     private void plan(Run run, float toEdge) {
@@ -66,7 +85,6 @@ final class Bot {
 
     private boolean lands(Run run, float p1, float h1, float second, float h2) {
         ghost.set(run.body);
-        ghost.held = false;
         boolean was = false;
         float p2 = second > 0 ? p1 + second : 1e9f;
         for (float t = 0; t < 6; t += Run.DT) {

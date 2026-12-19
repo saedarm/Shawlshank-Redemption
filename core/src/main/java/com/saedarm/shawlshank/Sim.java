@@ -2,40 +2,41 @@ package com.saedarm.shawlshank;
 
 import java.util.Arrays;
 
-/** Headless checks: can every pair of chunks be cleared, can you see it coming, and does it get harder? */
+/** Headless checks: can every pair of chunks be cleared unhurt, can you see it coming, how do runs end? */
 final class Sim {
     public static void main(String[] a) {
         int runs = a.length > 0 ? Integer.parseInt(a[0]) : 200;
         boolean ok = pairs();
         ok &= sight();
-        sloppyRuns(runs);
+        people(runs);
         if (!ok) { System.out.println("FAILED"); System.exit(1); }
         System.out.println("OK");
     }
 
     private static boolean pairs() {
         int bad = 0, n = 0;
-        float[] tight = new float[Chunks.ALL.length];
-        float[] one = new float[tight.length];
+        float[] tight = new float[Chunks.ALL.length], one = new float[tight.length];
         Arrays.fill(tight, 9); Arrays.fill(one, 9);
-        for (int feel = 0; feel < Run.FEELS.length; feel++) for (float at : new float[]{1, 600, 2600})
+        for (float at : new float[]{1, 600, 2600})
             for (int i = 0; i < Chunks.ALL.length; i++) for (int j = 0; j < Chunks.ALL.length; j++) {
-                Run r = new Run(1, feel, at, new Chunks.Chunk[]{Chunks.ALL[i], Chunks.ALL[j]});
+                Run r = new Run(1, at, new Chunks.Chunk[]{Chunks.ALL[i], Chunks.ALL[j]});
                 int segs = Chunks.ALL[i].segs.length, all = segs + Chunks.ALL[j].segs.length;
-                float finish = r.roofs.get(all).x + .2f;
+                float finish = r.roofs.get(all).end() - 1;
                 Run.Roof mid = r.roofs.get(segs);
-                Bot b = new Bot(0, 1);
+                Bot b = new Bot(0, 0, 1);
                 while (!r.over && r.body.x < finish) {
+                    r.energy = Run.FULL;
                     tick(r, b);
                     int c = b.target != null && b.target.x <= mid.x ? i : j;
                     if (b.window > 0 && b.target.x < finish) { tight[c] = Math.min(tight[c], b.window); one[c] = Math.min(one[c], b.oneTouch); }
                 }
                 n++;
-                if (r.over) { bad++; System.out.println("  can't clear: " + Chunks.ALL[i].name + " -> " + Chunks.ALL[j].name + " at " + at + " m, " + Run.FEELS[feel]); }
+                if (r.over || r.bumps > 0) { bad++; System.out.println("  " + (r.over ? "can't clear: " : "can't avoid a bump: ") + Chunks.ALL[i].name + " -> " + Chunks.ALL[j].name + " at " + at + " m"); }
             }
-        System.out.println("Chunk pairs: " + n + " tried (3 speeds, 3 feels), " + bad + " can't be cleared");
-        System.out.println("Tightest timing window per chunk at any speed, in seconds (.65 is the most it measures):\n  chunk                one touch   with a second tap");
-        for (int i = 0; i < tight.length; i++) System.out.printf("  %-20s %-11s %.2f%n", Chunks.ALL[i].name, one[i] == 0 ? "needs two" : String.format("%.2f", one[i]), tight[i]);
+        System.out.println("Chunk pairs: " + n + " tried at 3 speeds, " + bad + " can't be cleared unhurt");
+        System.out.println("Tightest timing window per chunk, in seconds (.65 is the most it measures):\n  chunk                one touch   with a second tap");
+        for (int i = 0; i < tight.length; i++)
+            System.out.printf("  %-20s %-11s %.2f%n", Chunks.ALL[i].name, one[i] == 0 ? "needs two" : String.format("%.2f", one[i]), tight[i]);
         return bad == 0;
     }
 
@@ -49,29 +50,32 @@ final class Sim {
         return worst >= 1;
     }
 
-    private static void sloppyRuns(int runs) {
-        System.out.println("Bot runs (" + runs + " each), normal feel:");
-        for (float sloppy : new float[]{.03f, .05f, .08f}) {
+    /** Pretend players: how far off their thumb is, and how often they miss a foe completely. */
+    private static void people(int runs) {
+        System.out.println("Bot runs (" + runs + " each, stopped at 6000 m):");
+        String[] who = {"beginner", "decent", "good", "perfect"};
+        float[] sloppy = {.11f, .08f, .05f, 0}, lapse = {.5f, .25f, .08f, 0};
+        for (int p = 0; p < who.length; p++) {
             float[] d = new float[runs];
-            int[] bins = new int[4], reach = new int[4];
-            float[] cut = {0, 350, 700, 1300, 1e9f};
+            int fell = 0, caught = 0, whacks = 0;
             for (int i = 0; i < runs; i++) {
-                Run r = new Run(1000 + i, 1, 0);
-                Bot b = new Bot(sloppy, i);
-                while (!r.over && r.body.x < 4000) tick(r, b);
+                Run r = new Run(1000 + i, 0, Chunks.WARM_UP);
+                Bot b = new Bot(sloppy[p], lapse[p], i);
+                while (!r.over && r.body.x < 6000) tick(r, b);
                 d[i] = r.body.x;
-                for (int c = 0; c < 4; c++) if (d[i] >= cut[c]) { reach[c]++; if (r.over && d[i] < cut[c + 1]) bins[c]++; }
+                whacks += r.whacks;
+                if (r.caught) caught++; else if (r.over) fell++;
             }
             Arrays.sort(d);
-            System.out.printf("  thumb off by %.0f ms: typical %4.0f m, best %4.0f m | died in 0-350 m %d%%, 350-700 %d%%, 700-1300 %d%%, past 1300 %d%% (of those who got there)%n",
-                sloppy * 1000, d[runs / 2], d[runs - 1], pct(bins[0], reach[0]), pct(bins[1], reach[1]), pct(bins[2], reach[2]), pct(bins[3], reach[3]));
+            System.out.printf("  %-9s typical %4.0f m, worst tenth %4.0f, best tenth %4.0f | caught %d%%, fell %d%% | %d orderlies a run%n",
+                who[p], d[runs / 2], d[runs / 10], d[runs * 9 / 10], 100 * caught / runs, 100 * fell / runs, whacks / runs);
         }
     }
-    private static int pct(int a, int b) { return b == 0 ? 0 : Math.round(100f * a / b); }
 
     static void tick(Run r, Bot b) {
         b.think(r);
         r.events.clear();
+        if (b.swing) r.swing(false);
         r.step(b.pressed, b.held);
         for (Run.Event e : r.events) if (e.type == Run.LANDED || e.type == Run.VAULTED) b.landed();
     }

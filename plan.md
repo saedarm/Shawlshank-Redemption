@@ -1,6 +1,6 @@
 # Plan: The Shawlshank Redemption (from intent.md 2026-12-19)
 
-Status: approved 2026-12-19. Step 1 is built; waiting for Sam to try the APK on the S23 and pick a jump feel (Floaty, Normal or Snappy).
+Status: approved 2026-12-19. Steps 1 and 2 are built. Sam said to use best guesses, so the jump is locked to Normal. Not tried on the S23 yet. Next: step 3.
 
 ## Approach
 All the rules live in one plain Java class, `Run.java`, stepped at a fixed 120 times a second. It draws nothing, so a bot can play it without a screen. Rooftops are built from hand-made chunks (a gap, a billboard, a pair of orderlies) joined in random order, with harder chunks allowed as the run goes on. Street sections use the same class with a second mode: three lanes seen from behind the scooter. The screen code reads the run and draws it, and turns events (jump, hit, fall) into sounds and effects, the same way Hordes d'Oeuvres does. Characters and scenery are drawn in code with thick outlines.
@@ -27,7 +27,7 @@ Files marked * don't exist yet. They get added in the step that needs them.
 
 ## Order of work
 1. **Rooftop feel.** (Built.) Dolores runs, jumps, double jumps, runs billboards and falls. Plain shapes only. APK for Sam to try on the S23.
-2. **Danger.** Energy drain, hard candy, purse attack, orderlies, helicopter, results screen.
+2. **Danger.** (Built.) Energy drain, hard candy, purse attack, orderlies, helicopter, results screen. Added while building: meal carts that have to be jumped, and a second control option (left half jumps, right half swings) in case swiping feels bad.
 3. **Senior Moment.** Time slows, draw a line through enemies, hits play in order.
 4. **Street section.** Zip-line down, three lanes, ramps, dentures, shaking off orderlies.
 5. **Boss and Mabel.** The Activities Director, the second grandma, her unlock challenge.
@@ -38,7 +38,7 @@ Sam plays the APK after step 1 and step 4. If the jump doesn't feel good at step
 
 ## Risks
 - **Jump feel.** Can't be judged from a desktop. Needs Sam's thumb on the S23.
-- **Swipe read as a tap.** Jump must fire the instant a finger lands, so a swipe to attack could cause a small hop. First try: cancel the jump if the finger moves right within about 80 ms.
+- **Swipe read as a tap.** Jump must fire the instant a finger lands, so a swipe to attack could cause a small hop. Done: if the swipe is seen within 180 ms, the jump is taken back. Needs trying on the phone.
 - **Drawing a line through fast enemies.** Time may need to nearly stop, with generous hit areas.
 - **Unfair chunk pairs.** Two fair chunks can join into an impossible jump. The bot check covers this.
 
